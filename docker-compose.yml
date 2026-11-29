@@ -16,6 +16,7 @@ services:
     depends_on:
       db:
         condition: service_healthy
+        restart: true
     volumes:
       - ./static/uploads:/app/static/uploads
     networks:
@@ -59,25 +60,29 @@ services:
       - postgres_data:/var/lib/postgresql/data
     networks:
       - vuln_network
+    labels:
+      - autoheal=true
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d vulnerable_bank"]
+      # Probe the same database the app uses; pg_isready alone does not test queries.
+      test: ["CMD-SHELL", "PGPASSWORD=\"$${POSTGRES_PASSWORD}\" psql -h 127.0.0.1 -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\" -v ON_ERROR_STOP=1 -tA -c 'SELECT 1' | grep -qx 1"]
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 10s
+      start_period: 60s
 
   # Restarts containers Docker marks `unhealthy`.
   autoheal:
     image: willfarrell/autoheal:latest
     restart: unless-stopped
     environment:
-      # Only watch containers explicitly labelled `autoheal=true` (the web
-      # app), never every container on the host.
+      # Watch the web and database containers, not every container on the host.
       - AUTOHEAL_CONTAINER_LABEL=autoheal
+      # Leave containers stopped deliberately by an operator alone.
+      - AUTOHEAL_ONLY_MONITOR_RUNNING=true
       # Poll container health every 10s.
       - AUTOHEAL_INTERVAL=10
-      # Grace period before monitoring a freshly (re)started container, so a
-      # normal slow boot isn't treated as a failure.
+      # Wait once when autoheal starts; service healthcheck start_periods
+      # handle slow starts after individual container restarts.
       - AUTOHEAL_START_PERIOD=30
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock

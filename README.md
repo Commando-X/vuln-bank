@@ -164,14 +164,16 @@ docker-compose up -d --build
 The application will be available at `http://localhost:5000`
 
 #### Container recovery behavior
-The Docker setup includes a few operational safeguards so the app can recover without manual SSH intervention:
-- `web` and `db` use `restart: unless-stopped`, so Docker restarts them automatically if the process exits.
-- `db` exposes a health check, and `web` waits for Postgres readiness before starting.
+The Docker setup recovers from failures while the Docker daemon is responding:
+- `web` and `db` use `restart: unless-stopped`, so Docker restarts them if their main process exits unexpectedly.
+- Both services have `autoheal=true`; autoheal restarts a running container after Docker marks its health check `unhealthy`. It leaves containers deliberately stopped by an operator alone.
+- `db` runs `SELECT 1` against the application database to detect a running PostgreSQL process that cannot serve queries. Its 60-second health-check start period allows time for database recovery before failures count.
+- `web` waits for a healthy database before starting. An explicit `docker compose restart db` also restarts `web` so it reconnects to PostgreSQL.
 - `web` runs the Flask development server with `debug=True` (intentional — preserves the training scenarios that target the Werkzeug debugger).
-- `web` exposes `GET /healthz` so the container can report whether the app and database are actually usable.
+- `web` checks both `GET /healthz` (including a database query) and the public home page, and is restarted when either remains unhealthy.
 - `xss-cleaner` preserves the intentional stored-XSS behavior, but neutralizes stored username, bio, and transaction-description payloads after 15 minutes. Set `XSS_PAYLOAD_TTL_MINUTES` and `XSS_CLEANUP_INTERVAL_SECONDS` to adjust the window and sweep frequency.
 
-This keeps the intentionally vulnerable application behavior intact while making the container lifecycle more resilient.
+Autoheal uses the Docker API to read health status and restart containers. If Docker or containerd stops responding, as happened on November 29, 2026, autoheal cannot repair the host runtime. Monitor the public site and Docker daemon from outside this Compose stack, and investigate daemon and kernel logs when Docker commands hang. Avoid `docker compose down -v` during recovery unless you intend to delete the PostgreSQL volume.
 
 #### Local smoke test
 You can validate the local runtime wiring without starting real containers:

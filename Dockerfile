@@ -23,7 +23,7 @@ RUN chmod +x /app/start.sh
 
 EXPOSE 5000
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-  CMD python -c "import sys, urllib.request; sys.exit(0) if urllib.request.urlopen('http://127.0.0.1:5000/healthz', timeout=5).getcode() == 200 else sys.exit(1)"
+HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
+  CMD python -c "import sys, urllib.request; base='http://127.0.0.1:5000'; sys.exit(0 if all(urllib.request.urlopen(base + path, timeout=3).getcode() == 200 for path in ('/healthz', '/')) else 1)"
 
 CMD ["./start.sh"]
